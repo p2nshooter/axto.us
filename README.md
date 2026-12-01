@@ -38,7 +38,7 @@ deploys.
 ## Deploying
 
 `.github/workflows/deploy.yml` needs two repository secrets:
-`CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit) and `CLOUDFLARE_ACCOUNT_ID`.
+`CLOUDFLARE_API_KEY (+ CLOUDFLARE_EMAIL)` (Workers Scripts: Edit) and `CLOUDFLARE_ACCOUNT_ID`.
 `CLOUDFLARE_ZONE_ID` is optional and only used to re-attach the custom domain.
 
 ## Backup and handover
