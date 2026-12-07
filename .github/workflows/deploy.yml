@@ -9,17 +9,21 @@ on:
   push:
     branches: [main]
   workflow_dispatch: {}
+  # Pemilik, 7 Des 2026: „CF mandiri hanya 3 … sisanya gabung dengan CF di repo ulyah.con“. Repo ini tidak punya secret
+  # Cloudflare lagi; ulyah.com memanggil workflow ini (deploy-axto-us.yml, `secrets: inherit`) dengan akun CF barunya.
+  workflow_call: {}
 
 concurrency:
-  group: deploy-production
+  group: deploy-axto-us
   cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment: production
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: p2nshooter/axto.us # juga saat dipanggil dari ulyah.com
 
       - uses: actions/setup-node@v4
         with:
@@ -35,19 +39,24 @@ jobs:
           CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      # Best effort: (re)attaches axto.us and www.axto.us to this Worker when
-      # CLOUDFLARE_ZONE_ID is set. Normally a no-op because the domains are
-      # already attached; it matters when the site moves to another account.
+      # Best effort: (re)attaches axto.us and www.axto.us to this Worker. The zone
+      # is looked up by name in the deploying account when CLOUDFLARE_ZONE_ID is
+      # not set; override_existing_origin takes the host from another Worker
+      # (the old account's bridge) instead of failing with code 100116.
       - name: Attach axto.us custom domain (best effort)
         continue-on-error: true
         run: |
           if [ -z "$CLOUDFLARE_ZONE_ID" ]; then
-            echo "CLOUDFLARE_ZONE_ID not set, skipping."
+            CLOUDFLARE_ZONE_ID=$(curl -s -H "X-Auth-Email: ${CLOUDFLARE_EMAIL}" -H "X-Auth-Key: ${CLOUDFLARE_API_KEY}" \
+              "https://api.cloudflare.com/client/v4/zones?name=axto.us&account.id=${CLOUDFLARE_ACCOUNT_ID}" | jq -r '.result[0].id // empty')
+          fi
+          if [ -z "$CLOUDFLARE_ZONE_ID" ]; then
+            echo "::warning::zona axto.us tidak ada di akun ini — domain tidak dipasang"
             exit 0
           fi
           for host in axto.us www.axto.us; do
             curl -s -X PUT -H "X-Auth-Email: ${CLOUDFLARE_EMAIL}" -H "X-Auth-Key: ${CLOUDFLARE_API_KEY}" -H "Content-Type: application/json" \
-              -d "{\"hostname\":\"$host\",\"zone_id\":\"$CLOUDFLARE_ZONE_ID\",\"service\":\"axto-us\",\"environment\":\"production\"}" \
+              -d "{\"hostname\":\"$host\",\"zone_id\":\"$CLOUDFLARE_ZONE_ID\",\"service\":\"axto-us\",\"environment\":\"production\",\"override_existing_origin\":true,\"override_existing_dns_record\":true}" \
               "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/domains"
             echo
           done
