@@ -32,7 +32,15 @@ jobs:
       - name: Build and check the site (AdSense readiness gate)
         run: node sites/_engine/check.mjs axto.us
 
+      # Tanpa secret CF di repo ini (deploy lewat ulyah.com), push ke main hanya membangun & memeriksa — tidak gagal.
+      - name: Check Cloudflare secrets
+        id: cf
+        run: |
+          if [ -n "${{ secrets.CLOUDFLARE_API_KEY }}" ] && [ -n "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"
+          else echo "ok=false" >> "$GITHUB_OUTPUT"; echo "::notice::Tanpa secret CF di sini — axto.us dideploy oleh ulyah.com (deploy-axto-us.yml)."; fi
+
       - name: Deploy to Cloudflare Workers
+        if: steps.cf.outputs.ok == 'true'
         run: npx --yes wrangler@4 deploy
         env:
           CLOUDFLARE_API_KEY: ${{ secrets.CLOUDFLARE_API_KEY }}
@@ -44,6 +52,7 @@ jobs:
       # not set; override_existing_origin takes the host from another Worker
       # (the old account's bridge) instead of failing with code 100116.
       - name: Attach axto.us custom domain (best effort)
+        if: steps.cf.outputs.ok == 'true'
         continue-on-error: true
         run: |
           if [ -z "$CLOUDFLARE_ZONE_ID" ]; then
@@ -67,6 +76,7 @@ jobs:
           CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
 
       - name: Smoke test the live site
+        if: steps.cf.outputs.ok == 'true'
         run: |
           sleep 20
           code=$(curl -s -o /tmp/home.html -w '%{http_code}' https://axto.us/)
